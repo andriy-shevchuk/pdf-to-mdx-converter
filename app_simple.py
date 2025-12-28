@@ -154,9 +154,11 @@ def main():
                 line_numbers=True
             )
             
-            # Copy to clipboard
+            # Copy to clipboard - with proper escaping for security
             import json
             content_json = json.dumps(st.session_state.output_mdx)
+            # Prevent script injection by escaping closing script tags
+            content_json = content_json.replace('</', '<\\/')
             components.html(f"""
 <button id="copyBtn" onclick="copyText()">📋 Copy to Clipboard</button>
 <script>
