@@ -11,6 +11,9 @@ import streamlit.components.v1 as components
 import tempfile
 import os
 from langchain_community.document_loaders import PyMuPDFLoader
+from langchain_openai import ChatOpenAI
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
 
 
 def extract_pdf_text(file_bytes: bytes) -> str:
@@ -32,6 +35,50 @@ def extract_pdf_text(file_bytes: bytes) -> str:
     finally:
         # Clean up temporary file
         os.unlink(tmp_path)
+
+
+def convert_to_mdx(pdf_text: str) -> str:
+    """Convert PDF text to MDX format using OpenAI."""
+    
+    prompt_template = """You are an expert technical writer specializing in converting documentation to MDX format.
+
+Your task is to convert the following PDF text into well-structured MDX (Markdown + JSX) format.
+
+MDX FORMATTING GUIDELINES:
+1. Use proper Markdown headings (# for h1, ## for h2, etc.)
+2. Preserve all hierarchical structure with proper indentation
+3. Convert bullet points to proper Markdown lists (-, *, or numbered)
+4. Format links as [text](url)
+5. Use code blocks with language identifiers where appropriate
+6. Add frontmatter with metadata at the top:
+   ---
+   title: "Document Title"
+   description: "Brief description"
+   ---
+7. Use **bold** for emphasis and *italic* for secondary emphasis
+8. Preserve any tables using Markdown table syntax
+9. Keep the content clear, readable, and well-organized
+10. Remove any PDF artifacts or formatting issues
+
+PDF TEXT:
+{pdf_text}
+
+OUTPUT:
+Convert the above text to clean, well-structured MDX format. Ensure all lists, headings, and content hierarchy are properly formatted."""
+
+    prompt = ChatPromptTemplate.from_template(prompt_template)
+    
+    llm = ChatOpenAI(
+        model="gpt-4o-mini",
+        api_key=os.getenv("OPENAI_API_KEY"),
+        temperature=0.3,
+    )
+    
+    chain = prompt | llm | StrOutputParser()
+    
+    result = chain.invoke({"pdf_text": pdf_text})
+    
+    return result
 
 
 def main():
@@ -65,10 +112,16 @@ def main():
         
         if st.button("Convert PDF", type="primary"):
             if uploaded_file:
+                # Extract text from PDF
                 text = extract_pdf_text(uploaded_file.read())
                 if text.strip():
-                    st.session_state.output_mdx = text
-                    st.rerun()
+                    # Convert to MDX using AI
+                    try:
+                        mdx_output = convert_to_mdx(text)
+                        st.session_state.output_mdx = mdx_output
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Error: {str(e)}")
                 else:
                     st.warning("No extractable text found (might be scanned)")
             else:
@@ -101,12 +154,22 @@ def main():
                 line_numbers=True
             )
             
-            # Copy to clipboard - reads current value from widget (includes user edits)
-            escaped = st.session_state.output_mdx.replace("\\", "\\\\").replace("`", "\\`").replace("$", "\\$")
+            # Copy to clipboard
+            import json
+            content_json = json.dumps(st.session_state.output_mdx)
             components.html(f"""
-                <button onclick="navigator.clipboard.writeText(`{escaped}`).then(() => this.innerText = '✅ Copied!')">
-                    📋 Copy to Clipboard
-                </button>
+<button id="copyBtn" onclick="copyText()">📋 Copy to Clipboard</button>
+<script>
+const textToCopy = {content_json};
+function copyText() {{
+    navigator.clipboard.writeText(textToCopy).then(() => {{
+        document.getElementById('copyBtn').innerText = '✅ Copied!';
+        setTimeout(() => {{
+            document.getElementById('copyBtn').innerText = '📋 Copy to Clipboard';
+        }}, 1500);
+    }});
+}}
+</script>
             """, height=40)
         else:
             st.info("Output will appear here after conversion")
