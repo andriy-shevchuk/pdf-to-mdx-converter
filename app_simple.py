@@ -81,6 +81,103 @@ Convert the above text to clean, well-structured MDX format. Ensure all lists, h
     return result
 
 
+def validate_edit_request(edit_instructions: str) -> tuple[bool, str]:
+    """
+    Validate if the edit request is related to document editing.
+    Returns (is_valid, error_message)
+    """
+    if not edit_instructions.strip():
+        return False, "Please provide editing instructions"
+    
+    # Use AI to validate the request
+    validation_prompt = """You are a validator for document editing requests.
+
+Your task is to determine if the user's request is related to editing, updating, or modifying a document.
+
+VALID requests include:
+- Formatting changes (add bold, change heading levels, adjust spacing, etc.)
+- Content modifications (fix typos, rewrite sections, improve clarity, etc.)
+- Structural changes (reorganize sections, adjust hierarchy, etc.)
+- Style adjustments (make more concise, change tone, etc.)
+- Section-specific edits (e.g., "update the Web Platform section", "fix links in Desktop Platform")
+
+INVALID requests include:
+- Unrelated questions (e.g., "What's the weather?", "Tell me a joke")
+- General conversation attempts
+- Requests to write completely new unrelated content
+- Attempts to use this as a general chatbot
+
+User request: {request}
+
+Respond with ONLY "VALID" or "INVALID" followed by a brief reason.
+Format: VALID|reason or INVALID|reason"""
+
+    prompt = ChatPromptTemplate.from_template(validation_prompt)
+    llm = ChatOpenAI(
+        model="gpt-4o-mini",
+        api_key=os.getenv("OPENAI_API_KEY"),
+        temperature=0,
+    )
+    
+    chain = prompt | llm | StrOutputParser()
+    result = chain.invoke({"request": edit_instructions})
+    
+    parts = result.split("|", 1)
+    is_valid = parts[0].strip().upper() == "VALID"
+    reason = parts[1].strip() if len(parts) > 1 else ""
+    
+    if not is_valid:
+        return False, f"Your request is not related to updating the formatted document. {reason}"
+    
+    return True, ""
+
+
+def update_mdx_with_ai(current_mdx: str, edit_instructions: str) -> str:
+    """
+    Update existing MDX content based on user instructions.
+    Only modifies what the user asks for, preserving everything else.
+    """
+    
+    prompt_template = """You are an expert technical editor working with MDX-formatted documentation.
+
+Your task is to update the existing MDX document based on the user's specific request.
+
+IMPORTANT INSTRUCTIONS:
+1. Read the user's edit request carefully
+2. Make ONLY the changes they requested
+3. Keep all other content and formatting EXACTLY as is
+4. Do NOT reformat or restructure parts of the document that weren't mentioned
+5. Maintain proper MDX syntax and frontmatter
+6. Preserve the document's overall structure and organization
+7. If the user mentions a specific section, only modify that section
+
+CURRENT MDX DOCUMENT:
+{current_mdx}
+
+USER'S EDIT REQUEST:
+{edit_instructions}
+
+OUTPUT:
+Provide the complete updated MDX document with only the requested changes applied."""
+
+    prompt = ChatPromptTemplate.from_template(prompt_template)
+    
+    llm = ChatOpenAI(
+        model="gpt-4o-mini",
+        api_key=os.getenv("OPENAI_API_KEY"),
+        temperature=0.2,  # Low temperature for consistent, focused edits
+    )
+    
+    chain = prompt | llm | StrOutputParser()
+    
+    result = chain.invoke({
+        "current_mdx": current_mdx,
+        "edit_instructions": edit_instructions
+    })
+    
+    return result
+
+
 def main():
     st.set_page_config(page_title="PDF → MDX Migration", layout="wide")
 
@@ -131,16 +228,37 @@ def main():
         st.subheader("2. Edit Instructions")
         st.text_area(
             "Describe edits for AI",
-            placeholder="e.g., Fix formatting, add code blocks...",
+            placeholder="e.g., Make all section headings bold, Fix typos in Web Platform section, Add more detail to macOS Fundamentals...",
             height=100,
+            key="edit_instructions"
         )
         
         if st.button("Update with AI"):
-            if st.session_state.output_mdx:
-                st.session_state.output_mdx += "\n\nUpdated successfully"
-                st.rerun()
-            else:
+            if not st.session_state.output_mdx:
                 st.warning("Convert a PDF first")
+            else:
+                edit_instructions = st.session_state.get("edit_instructions", "")
+                
+                if not edit_instructions.strip():
+                    st.warning("Please provide editing instructions")
+                else:
+                    # Validate the request first
+                    is_valid, error_msg = validate_edit_request(edit_instructions)
+                    
+                    if not is_valid:
+                        st.error(error_msg)
+                    else:
+                        try:
+                            # Perform the update
+                            updated_mdx = update_mdx_with_ai(
+                                st.session_state.output_mdx,
+                                edit_instructions
+                            )
+                            st.session_state.output_mdx = updated_mdx
+                            st.success("✅ Document updated!")
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Error during update: {str(e)}")
     
     # RIGHT: Output
     with col_right:
