@@ -10,10 +10,37 @@ import streamlit as st
 import streamlit.components.v1 as components
 import tempfile
 import os
+import time
 from langchain_community.document_loaders import PyMuPDFLoader
 from langchain_openai import ChatOpenAI
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
+
+
+def check_rate_limit(operation_name: str) -> tuple[bool, str]:
+    """
+    Check if enough time has passed since last AI operation.
+    Returns (can_proceed, error_message)
+    """
+    RATE_LIMIT_SECONDS = 60
+    
+    # Initialize last operation time in session state
+    if f"last_{operation_name}_time" not in st.session_state:
+        return True, ""
+    
+    last_time = st.session_state[f"last_{operation_name}_time"]
+    time_elapsed = time.time() - last_time
+    
+    if time_elapsed < RATE_LIMIT_SECONDS:
+        remaining = int(RATE_LIMIT_SECONDS - time_elapsed)
+        return False, f"⏳ Please wait {remaining} seconds before making another request."
+    
+    return True, ""
+
+
+def record_operation(operation_name: str):
+    """Record the timestamp of an AI operation."""
+    st.session_state[f"last_{operation_name}_time"] = time.time()
 
 
 def extract_pdf_text(file_bytes: bytes) -> str:
@@ -209,18 +236,24 @@ def main():
         
         if st.button("Convert PDF", type="primary"):
             if uploaded_file:
-                # Extract text from PDF
-                text = extract_pdf_text(uploaded_file.read())
-                if text.strip():
-                    # Convert to MDX using AI
-                    try:
-                        mdx_output = convert_to_mdx(text)
-                        st.session_state.output_mdx = mdx_output
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"Error: {str(e)}")
+                # Check rate limit
+                can_proceed, error_msg = check_rate_limit("convert")
+                if not can_proceed:
+                    st.warning(error_msg)
                 else:
-                    st.warning("No extractable text found (might be scanned)")
+                    # Extract text from PDF
+                    text = extract_pdf_text(uploaded_file.read())
+                    if text.strip():
+                        # Convert to MDX using AI
+                        try:
+                            mdx_output = convert_to_mdx(text)
+                            st.session_state.output_mdx = mdx_output
+                            record_operation("convert")  # Record the operation
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Error: {str(e)}")
+                    else:
+                        st.warning("No extractable text found (might be scanned)")
             else:
                 st.warning("Please upload a PDF first")
         
@@ -242,23 +275,29 @@ def main():
                 if not edit_instructions.strip():
                     st.warning("Please provide editing instructions")
                 else:
-                    # Validate the request first
-                    is_valid, error_msg = validate_edit_request(edit_instructions)
-                    
-                    if not is_valid:
-                        st.error(error_msg)
+                    # Check rate limit
+                    can_proceed, error_msg = check_rate_limit("update")
+                    if not can_proceed:
+                        st.warning(error_msg)
                     else:
-                        try:
-                            # Perform the update
-                            updated_mdx = update_mdx_with_ai(
-                                st.session_state.output_mdx,
-                                edit_instructions
-                            )
-                            st.session_state.output_mdx = updated_mdx
-                            st.success("✅ Document updated!")
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Error during update: {str(e)}")
+                        # Validate the request first
+                        is_valid, validation_error = validate_edit_request(edit_instructions)
+                        
+                        if not is_valid:
+                            st.error(validation_error)
+                        else:
+                            try:
+                                # Perform the update
+                                updated_mdx = update_mdx_with_ai(
+                                    st.session_state.output_mdx,
+                                    edit_instructions
+                                )
+                                st.session_state.output_mdx = updated_mdx
+                                record_operation("update")  # Record the operation
+                                st.success("✅ Document updated!")
+                                st.rerun()
+                            except Exception as e:
+                                st.error(f"Error during update: {str(e)}")
     
     # RIGHT: Output
     with col_right:
