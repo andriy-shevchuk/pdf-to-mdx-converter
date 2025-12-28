@@ -1,0 +1,24 @@
+[server]
+# Maximum upload size in megabytes (default is 200 MB)
+maxUploadSize = 200
+# Enable CORS
+enableCORS = false
+# Enable XSRF protection
+enableXsrfProtection = true
+
+[theme]
+# Primary color for interactive elements
+primaryColor = "#4CAF50"
+# Background color for the main content area
+backgroundColor = "#FFFFFF"
+# Background color for sidebar
+secondaryBackgroundColor = "#F0F2F6"
+# Color used for text
+textColor = "#262730"
+# Font family
+font = "sans serif"
+
+[browser]
+# Whether to gather usage stats
+gatherUsageStats = false
+
