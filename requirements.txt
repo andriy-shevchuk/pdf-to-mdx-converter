@@ -4,8 +4,9 @@
 # Streamlit for the web UI
 streamlit>=1.28.0
 
-# PDF text extraction (pypdf is lightweight and used by langchain)
-# The app has a fallback chain: pypdf -> PyPDF2 -> pdfplumber
-# Only pypdf is required; others are optional fallbacks
-pypdf>=3.0.0
+# LangChain for document loading
+langchain-community>=0.0.20
+
+# PDF text extraction with PyMuPDF (better formatting preservation)
+pymupdf>=1.23.0
 

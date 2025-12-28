@@ -8,15 +8,30 @@ Run with: streamlit run app.py
 
 import streamlit as st
 import streamlit.components.v1 as components
-from io import BytesIO
-from pypdf import PdfReader
+import tempfile
+import os
+from langchain_community.document_loaders import PyMuPDFLoader
 
 
 def extract_pdf_text(file_bytes: bytes) -> str:
-    """Extract text from PDF bytes using pypdf."""
-    reader = PdfReader(BytesIO(file_bytes))
-    text_parts = [page.extract_text() for page in reader.pages if page.extract_text()]
-    return "\n\n".join(text_parts)
+    """Extract text from PDF bytes using LangChain's PyMuPDFLoader."""
+    # PyMuPDFLoader requires a file path, so we need to create a temporary file
+    with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf') as tmp_file:
+        tmp_file.write(file_bytes)
+        tmp_path = tmp_file.name
+    
+    try:
+        # PyMuPDFLoader often has better text extraction and formatting preservation
+        loader = PyMuPDFLoader(tmp_path)
+        documents = loader.load()
+        
+        # Extract text from all pages
+        # Each document has .page_content and .metadata (with page number)
+        text_parts = [doc.page_content for doc in documents]
+        return "\n\n".join(text_parts)
+    finally:
+        # Clean up temporary file
+        os.unlink(tmp_path)
 
 
 def main():
