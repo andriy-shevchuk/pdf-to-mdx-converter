@@ -21,6 +21,16 @@ def extract_pdf_text(file_bytes: bytes) -> str:
 
 def main():
     st.set_page_config(page_title="PDF → MDX Migration", layout="wide")
+
+    # Make code blocks scrollable
+    st.markdown("""
+        <style>
+        div[data-testid="stCode"] {
+            max-height: 600px;
+            overflow-y: auto;
+        }
+        </style>
+    """, unsafe_allow_html=True)
     
     # Initialize session state (use widget key directly)
     if "output_mdx" not in st.session_state:
@@ -31,7 +41,7 @@ def main():
     st.caption("Convert Confluence PDF exports to MDX format. This is a UI prototype.")
     
     # Two columns layout
-    col_left, col_right = st.columns(2)
+    col_left, col_right = st.columns([3, 7])
     
     # LEFT: Upload & Extract
     with col_left:
@@ -70,10 +80,10 @@ def main():
         
         if st.session_state.output_mdx:
             # Editable output area - widget key syncs with session state automatically
-            st.text_area(
-                "Converted MDX",
-                height=400,
-                key="output_mdx",  # This binds to st.session_state.output_mdx
+            st.code(
+                st.session_state.output_mdx,
+                language="markdown",
+                line_numbers=True
             )
             
             # Copy to clipboard - reads current value from widget (includes user edits)
